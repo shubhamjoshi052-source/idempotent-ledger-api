@@ -1,0 +1,19 @@
+# Virtual environments & package managers
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Local SQLite database & test databases
+*.db
+*.db-shm
+*.db-wal
+ledger.db
+
+# Environment & OS files
+.env
+.DS_Store
+Thumbs.db

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Idempotent Ledger Demo</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    header h1 { margin: 0; font-size: 1.5rem; }
+    header p { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; }
+    .docs-link {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.1rem;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    input, select {
+      width: 100%;
+      padding: 9px 11px;
+      margin-bottom: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+    .row > * { flex: 1; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: white;
+      background: var(--primary);
+      transition: background 0.15s;
+    }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #475569; }
+    button.secondary:hover { background: #64748b; }
+    button.warn { background: var(--warning); color: #0f172a; }
+    button.danger { background: var(--danger); }
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .account-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #0f172a;
+    }
+    .account-meta { font-size: 0.8rem; color: var(--muted); }
+    .balance { font-weight: 700; font-size: 1.05rem; color: var(--success); }
+    .ledger-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 0.86rem;
+    }
+    .ledger-table th,
+    .ledger-table td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .ledger-table th {
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .badge.debit {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+    }
+    .badge.credit {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+    .log-entry {
+      padding: 10px 12px;
+      border-radius: 8px;
+      border-left: 4px solid var(--primary);
+      background: #0f172a;
+      margin-bottom: 10px;
+      font-size: 0.88rem;
+    }
+    .log-entry.ok { border-left-color: var(--success); }
+    .log-entry.conflict { border-left-color: var(--warning); }
+    .log-entry.err { border-left-color: var(--danger); }
+    pre {
+      margin: 6px 0 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #cbd5e1;
+      font-size: 0.8rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Idempotent Ledger API — Live Console</h1>
+        <p>Test double-entry transfers, safe network retries, and payload conflict detection.</p>
+      </div>
+      <a class="docs-link" href="/docs" target="_blank">Open Swagger /docs ↗</a>
+    </header>
+
+    <div class="grid">
+      <!-- Create Account -->
+      <div class="card">
+        <h2>1. Create Account</h2>
+        <form id="account-form">
+          <label for="owner_name">Owner Name</label>
+          <input id="owner_name" type="text" placeholder="e.g. Aarav Sharma" required />
+
+          <div class="row">
+            <div>
+              <label for="currency">Currency</label>
+              <select id="currency">
+                <option value="INR">INR</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+            <div>
+              <label for="initial_balance">Initial Balance</label>
+              <input id="initial_balance" type="number" step="0.01" min="0" value="1000.00" required />
+            </div>
+          </div>
+
+          <button type="submit" style="width: 100%;">Create Account</button>
+        </form>
+
+        <h2 style="margin-top: 22px;">Active Accounts</h2>
+        <div id="accounts-list">
+          <p class="account-meta">No accounts created yet. Create two accounts to start transferring.</p>
+        </div>
+      </div>
+
+      <!-- Execute Transfer -->
+      <div class="card">
+        <h2>2. Execute Idempotent Transfer</h2>
+        <form id="transfer-form">
+          <label for="from_account">From Account (Debit)</label>
+          <select id="from_account" required></select>
+
+          <label for="to_account">To Account (Credit)</label>
+          <select id="to_account" required></select>
+
+          <div class="row">
+            <div>
+              <label for="amount">Amount</label>
+              <input id="amount" type="number" step="0.01" min="0.01" value="250.00" required />
+            </div>
+            <div>
+              <label for="description">Description</label>
+              <input id="description" type="text" value="Invoice payment" />
+            </div>
+          </div>
+
+          <label for="idempotency_key">Idempotency-Key Header</label>
+          <div class="row">
+            <input id="idempotency_key" type="text" required />
+            <button type="button" class="secondary" id="new-key-btn" style="flex: 0 0 auto; height: 38px;">
+              New Key
+            </button>
+          </div>
+
+          <div class="btn-group">
+            <button type="submit">Send Transfer (POST /transfers)</button>
+            <button type="button" class="warn" id="replay-btn">
+              Simulate Timeout Retry (Replay Exact Same Key &amp; Payload)
+            </button>
+            <button type="button" class="danger" id="conflict-btn">
+              Simulate Buggy Retry (Same Key + Amount +10.00 → 409)
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Double-Entry Ledger Entries -->
+    <div class="card">
+      <div class="row" style="align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <h2 style="margin: 0;">3. Double-Entry Ledger Entries (DEBIT / CREDIT)</h2>
+        <button type="button" class="secondary" id="refresh-entries-btn" style="flex: 0 0 auto;">
+          Refresh Entries
+        </button>
+      </div>
+      <div id="entries-container">
+        <p class="account-meta">No ledger entries yet. Execute a transfer to see paired DEBIT and CREDIT rows.</p>
+      </div>
+    </div>
+
+    <!-- API Activity Log -->
+    <div class="card">
+      <h2>4. API Request &amp; Idempotency Log</h2>
+      <div id="log-container">
+        <p class="account-meta">Requests and HTTP status codes will appear here.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const accounts = [];
+
+    function generateKey() {
+      return "idem-" + crypto.randomUUID().slice(0, 8);
+    }
+
+    document.getElementById("idempotency_key").value = generateKey();
+    document.getElementById("new-key-btn").addEventListener("click", () => {
+      document.getElementById("idempotency_key").value = generateKey();
+    });
+
+    function addLog(title, status, body, type = "ok") {
+      const container = document.getElementById("log-container");
+      if (container.querySelector(".account-meta")) container.innerHTML = "";
+      const div = document.createElement("div");
+      div.className = `log-entry ${type}`;
+      div.innerHTML = `
+        <strong>${title}</strong> — <span>HTTP ${status}</span>
+        <pre>${JSON.stringify(body, null, 2)}</pre>
+      `;
+      container.prepend(div);
+    }
+
+    async function refreshLedgerEntries() {
+      const container = document.getElementById("entries-container");
+      if (accounts.length === 0) return;
+
+      const allRows = [];
+      for (const acc of accounts) {
+        const res = await fetch(`/accounts/${acc.id}/entries`);
+        if (!res.ok) continue;
+        const entries = await res.json();
+        for (const entry of entries) {
+          allRows.push({
+            ...entry,
+            owner_name: acc.owner_name,
+            currency: acc.currency,
+          });
+        }
+      }
+
+      if (allRows.length === 0) {
+        container.innerHTML = `<p class="account-meta">No ledger entries yet. Execute a transfer to see paired DEBIT and CREDIT rows.</p>`;
+        return;
+      }
+
+      allRows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+      const rowsHtml = allRows
+        .map((row) => {
+          const isCredit = row.direction === "CREDIT";
+          const badgeClass = isCredit ? "credit" : "debit";
+          const sign = isCredit ? "+" : "-";
+          return `
+            <tr>
+              <td><strong>${row.owner_name}</strong></td>
+              <td><span class="badge ${badgeClass}">${row.direction}</span></td>
+              <td><strong>${sign}${row.amount} ${row.currency}</strong></td>
+              <td class="account-meta">${row.transfer_id}</td>
+              <td class="account-meta">${new Date(row.created_at).toLocaleTimeString()}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      container.innerHTML = `
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Direction</th>
+              <th>Amount</th>
+              <th>Transfer ID</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }
+
+    document.getElementById("refresh-entries-btn").addEventListener("click", refreshLedgerEntries);
+
+    async function refreshAccounts() {
+      const res = await fetch("/accounts");
+      if (res.ok) {
+        const latest = await res.json();
+        accounts.length = 0;
+        accounts.push(...latest);
+      }
+      renderAccounts();
+      await refreshLedgerEntries();
+    }
+
+    // Load persisted accounts & entries when the page opens or refreshes
+    refreshAccounts();
+
+    function renderAccounts() {
+      const list = document.getElementById("accounts-list");
+      const fromSelect = document.getElementById("from_account");
+      const toSelect = document.getElementById("to_account");
+
+      if (accounts.length === 0) return;
+
+      const prevFrom = fromSelect.value;
+      const prevTo = toSelect.value;
+
+      list.innerHTML = "";
+      fromSelect.innerHTML = "";
+      toSelect.innerHTML = "";
+
+      accounts.forEach((acc, idx) => {
+        const item = document.createElement("div");
+        item.className = "account-item";
+        item.innerHTML = `
+          <div>
+            <div><strong>${acc.owner_name}</strong> (${acc.currency})</div>
+            <div class="account-meta">${acc.id}</div>
+          </div>
+          <div class="balance">${acc.balance} ${acc.currency}</div>
+        `;
+        list.appendChild(item);
+
+        const label = `${acc.owner_name} (${acc.balance} ${acc.currency})`;
+        fromSelect.add(new Option(label, acc.id));
+        toSelect.add(new Option(label, acc.id));
+
+        if (!prevTo && idx === 1) toSelect.value = acc.id;
+      });
+
+      if (prevFrom) fromSelect.value = prevFrom;
+      if (prevTo) toSelect.value = prevTo;
+    }
+
+    document.getElementById("account-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        owner_name: document.getElementById("owner_name").value.trim(),
+        currency: document.getElementById("currency").value,
+        initial_balance: document.getElementById("initial_balance").value,
+      };
+
+      const res = await fetch("/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      if (res.ok) {
+        accounts.push(data);
+        renderAccounts();
+        await refreshLedgerEntries();
+        document.getElementById("owner_name").value = "";
+        addLog(`Created account for ${data.owner_name}`, res.status, data, "ok");
+      } else {
+        addLog("Create account failed", res.status, data, "err");
+      }
+    });
+
+    async function sendTransfer(tamperAmount = false, label = "Transfer") {
+      if (accounts.length < 2) {
+        alert("Create at least two accounts first.");
+        return;
+      }
+
+      const rawAmount = parseFloat(document.getElementById("amount").value);
+      const finalAmount = tamperAmount ? (rawAmount + 10).toFixed(2) : rawAmount.toFixed(2);
+      const key = document.getElementById("idempotency_key").value.trim();
+
+      const payload = {
+        from_account_id: document.getElementById("from_account").value,
+        to_account_id: document.getElementById("to_account").value,
+        amount: finalAmount,
+        currency: document.getElementById("currency").value,
+        description: document.getElementById("description").value,
+      };
+
+      const res = await fetch("/transfers", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": key,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      const type = res.status === 201 ? "ok" : res.status === 409 ? "conflict" : "err";
+      addLog(`${label} [Key: ${key}]`, res.status, data, type);
+      await refreshAccounts();
+    }
+
+    document.getElementById("transfer-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendTransfer(false, "Initial Transfer");
+    });
+
+    document.getElementById("replay-btn").addEventListener("click", () => {
+      sendTransfer(false, "Idempotent Retry (Same Key + Payload)");
+    });
+
+    document.getElementById("conflict-btn").addEventListener("click", () => {
+      sendTransfer(true, "Payload Conflict Test (Same Key + Altered Amount)");
+    });
+  </script>
+</body>
+</html>
